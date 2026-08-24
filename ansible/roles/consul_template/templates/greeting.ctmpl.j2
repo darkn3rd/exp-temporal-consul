@@ -1,0 +1,4 @@
+# Rendered by Consul Template from Consul KV key {{ consul_kv_key }}.
+# The {% raw %}{{ }}{% endraw %} braces below are Consul Template syntax,
+# not Ansible Jinja2 - they are intentionally left as literal text here.
+greeting = "{% raw %}{{ key "{% endraw %}{{ consul_kv_key }}{% raw %}" }}{% endraw %}"

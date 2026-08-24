@@ -1,0 +1,10 @@
+---
+- name: Read the agent token
+  set_fact:
+    consul_agent_token: "{{ lookup('file', consul_agent_token_file) }}"
+
+- name: Write the demo setting into Consul KV
+  command: >
+    {{ consul_bin_dir }}/consul kv put -token {{ consul_agent_token }}
+    {{ consul_kv_key }} "{{ consul_kv_value }}"
+  changed_when: true

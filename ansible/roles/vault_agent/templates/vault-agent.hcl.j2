@@ -1,0 +1,25 @@
+vault {
+  address = "{{ vault_addr }}"
+}
+
+auto_auth {
+  method "approle" {
+    mount_path = "auth/approle"
+    config = {
+      role_id_file_path                   = "/etc/vault-agent.d/role-id"
+      secret_id_file_path                 = "/etc/vault-agent.d/secret-id"
+      remove_secret_id_file_after_reading = false
+    }
+  }
+
+  sink "file" {
+    config = {
+      path = "/etc/vault-agent.d/agent-token"
+    }
+  }
+}
+
+template {
+  source      = "/etc/vault-agent.d/secret.env.ctmpl"
+  destination = "/etc/app/secret.env"
+}

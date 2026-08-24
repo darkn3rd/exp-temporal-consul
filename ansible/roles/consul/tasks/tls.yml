@@ -1,0 +1,24 @@
+---
+- name: Copy the CA certificate
+  copy:
+    src: "{{ consul_local_certs_dir }}/consul-agent-ca.pem"
+    dest: "{{ consul_cert_dir }}/consul-agent-ca.pem"
+    owner: consul
+    group: consul
+    mode: "0640"
+
+- name: Copy this node's TLS certificate
+  copy:
+    src: "{{ consul_local_certs_dir }}/{{ consul_datacenter }}-server-{{ inventory_hostname }}.pem"
+    dest: "{{ consul_cert_dir }}/server.pem"
+    owner: consul
+    group: consul
+    mode: "0640"
+
+- name: Copy this node's TLS private key
+  copy:
+    src: "{{ consul_local_certs_dir }}/{{ consul_datacenter }}-server-{{ inventory_hostname }}-key.pem"
+    dest: "{{ consul_cert_dir }}/server-key.pem"
+    owner: consul
+    group: consul
+    mode: "0600"

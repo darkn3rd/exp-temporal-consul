@@ -1,0 +1,22 @@
+# Vagrant
+.vagrant/
+
+# Terragrunt / OpenTofu
+**/.terragrunt-cache/
+*.tfstate
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+
+# Generated Ansible inputs (rendered by `terragrunt apply`)
+ansible/inventory/hosts.ini
+ansible/group_vars/generated.json
+
+# Generated secrets/certs (rendered by the playbook, never committed)
+ansible/files/certs/
+ansible/files/generated/
+
+# Go
+temporal/worker
+temporal/starter
+temporal/*.exe

@@ -1,0 +1,131 @@
+---
+- name: Create vault directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /opt/vault
+    - /etc/vault.d
+
+- name: Download vault {{ vault_version }}
+  get_url:
+    url: "https://releases.hashicorp.com/vault/{{ vault_version }}/vault_{{ vault_version }}_linux_amd64.zip"
+    dest: "/tmp/vault_{{ vault_version }}_linux_amd64.zip"
+    mode: "0644"
+
+- name: Unpack vault binary
+  unarchive:
+    src: "/tmp/vault_{{ vault_version }}_linux_amd64.zip"
+    dest: "{{ consul_bin_dir }}"
+    remote_src: true
+    creates: "{{ consul_bin_dir }}/vault"
+
+- name: Install systemd unit for the Vault dev server
+  template:
+    src: vault-dev.service.j2
+    dest: /etc/systemd/system/vault-dev.service
+    mode: "0644"
+  notify: restart vault dev
+
+- name: Enable and start the Vault dev server
+  systemd:
+    name: vault-dev
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for Vault to respond
+  uri:
+    url: "{{ vault_addr }}/v1/sys/health"
+    status_code: [200, 429, 472, 473, 501, 503]
+  register: _vault_health
+  until: _vault_health.status is defined
+  retries: 15
+  delay: 3
+
+- name: Enable the AppRole auth method
+  command: "{{ consul_bin_dir }}/vault auth enable approle"
+  environment:
+    VAULT_ADDR: "{{ vault_addr }}"
+    VAULT_TOKEN: "{{ vault_dev_root_token }}"
+  register: _approle_enable
+  failed_when:
+    - _approle_enable.rc != 0
+    - "'already in use' not in _approle_enable.stderr"
+  changed_when: _approle_enable.rc == 0
+
+- name: Enable the KV v2 secrets engine at secret/
+  command: "{{ consul_bin_dir }}/vault secrets enable -path=secret kv-v2"
+  environment:
+    VAULT_ADDR: "{{ vault_addr }}"
+    VAULT_TOKEN: "{{ vault_dev_root_token }}"
+  register: _kv_enable
+  failed_when:
+    - _kv_enable.rc != 0
+    - "'already in use' not in _kv_enable.stderr"
+  changed_when: _kv_enable.rc == 0
+
+- name: Write a policy granting read on the demo credential
+  copy:
+    dest: /etc/vault.d/app-read.hcl
+    mode: "0644"
+    content: |
+      path "secret/data/app/db-credential" {
+        capabilities = ["read"]
+      }
+
+- name: Apply the app-read policy
+  command: "{{ consul_bin_dir }}/vault policy write app-read /etc/vault.d/app-read.hcl"
+  environment:
+    VAULT_ADDR: "{{ vault_addr }}"
+    VAULT_TOKEN: "{{ vault_dev_root_token }}"
+  changed_when: true
+
+- name: Seed a short-lived-style demo credential
+  command: >
+    {{ consul_bin_dir }}/vault kv put secret/app/db-credential
+    username=app_user password={{ lookup('password', '/dev/null length=20 chars=ascii_letters,digits') }}
+  environment:
+    VAULT_ADDR: "{{ vault_addr }}"
+    VAULT_TOKEN: "{{ vault_dev_root_token }}"
+  changed_when: true
+
+- name: Create an AppRole bound to the app-read policy
+  command: >
+    {{ consul_bin_dir }}/vault write auth/approle/role/app
+    token_policies="app-read" token_ttl=5m token_max_ttl=15m secret_id_ttl=10m
+  environment:
+    VAULT_ADDR: "{{ vault_addr }}"
+    VAULT_TOKEN: "{{ vault_dev_root_token }}"
+  changed_when: true
+
+- name: Read the AppRole role_id
+  command: "{{ consul_bin_dir }}/vault read -field=role_id auth/approle/role/app/role-id"
+  environment:
+    VAULT_ADDR: "{{ vault_addr }}"
+    VAULT_TOKEN: "{{ vault_dev_root_token }}"
+  register: _role_id
+  changed_when: false
+
+- name: Generate a new AppRole secret_id
+  command: "{{ consul_bin_dir }}/vault write -f -field=secret_id auth/approle/role/app/secret-id"
+  environment:
+    VAULT_ADDR: "{{ vault_addr }}"
+    VAULT_TOKEN: "{{ vault_dev_root_token }}"
+  register: _secret_id
+  changed_when: true
+
+- name: Save the role_id to the controller (for vault_agent to distribute)
+  copy:
+    content: "{{ _role_id.stdout }}"
+    dest: "{{ vault_approle_role_id_file }}"
+    mode: "0600"
+  delegate_to: localhost
+
+- name: Save the secret_id to the controller (for vault_agent to distribute)
+  copy:
+    content: "{{ _secret_id.stdout }}"
+    dest: "{{ vault_approle_secret_id_file }}"
+    mode: "0600"
+  delegate_to: localhost

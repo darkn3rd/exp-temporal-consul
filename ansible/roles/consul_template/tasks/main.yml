@@ -1,0 +1,47 @@
+---
+- name: Download consul-template {{ consul_template_version }}
+  get_url:
+    url: "https://releases.hashicorp.com/consul-template/{{ consul_template_version }}/consul-template_{{ consul_template_version }}_linux_amd64.zip"
+    dest: "/tmp/consul-template_{{ consul_template_version }}_linux_amd64.zip"
+    mode: "0644"
+
+- name: Unpack consul-template
+  unarchive:
+    src: "/tmp/consul-template_{{ consul_template_version }}_linux_amd64.zip"
+    dest: "{{ consul_bin_dir }}"
+    remote_src: true
+    creates: "{{ consul_bin_dir }}/consul-template"
+
+- name: Read the agent token
+  set_fact:
+    consul_agent_token: "{{ lookup('file', consul_agent_token_file) }}"
+
+- name: Create /etc/app directory
+  file:
+    path: /etc/app
+    state: directory
+    mode: "0755"
+
+- name: Render the consul-template template file (references the KV key)
+  template:
+    src: greeting.ctmpl.j2
+    dest: /etc/app/greeting.ctmpl
+    mode: "0644"
+
+- name: Render greeting.conf once from Consul KV via consul-template
+  command: >
+    {{ consul_bin_dir }}/consul-template
+    -template "/etc/app/greeting.ctmpl:/etc/app/greeting.conf"
+    -consul-addr 127.0.0.1:8500
+    -consul-token {{ consul_agent_token }}
+    -once
+  changed_when: true
+
+- name: Read back the rendered file for verification
+  command: cat /etc/app/greeting.conf
+  register: _greeting_conf
+  changed_when: false
+
+- name: Show the rendered greeting.conf
+  debug:
+    var: _greeting_conf.stdout

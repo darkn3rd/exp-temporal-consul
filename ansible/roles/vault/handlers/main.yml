@@ -1,0 +1,6 @@
+---
+- name: restart vault dev
+  systemd:
+    name: vault-dev
+    state: restarted
+    daemon_reload: true

@@ -1,0 +1,11 @@
+[Unit]
+Description=HashiCorp Vault (dev-mode demo server - not for production)
+After=network.target
+
+[Service]
+ExecStart={{ consul_bin_dir }}/vault server -dev -dev-listen-address=0.0.0.0:8200 -dev-root-token-id={{ vault_dev_root_token }}
+Restart=on-failure
+User=root
+
+[Install]
+WantedBy=multi-user.target

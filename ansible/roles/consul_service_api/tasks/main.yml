@@ -1,0 +1,47 @@
+---
+- name: Create api service directory
+  file:
+    path: /opt/api-service
+    state: directory
+    mode: "0755"
+
+- name: Deploy the api service application
+  copy:
+    src: api_server.py
+    dest: /opt/api-service/api_server.py
+    mode: "0755"
+
+- name: Install systemd unit for the api service
+  template:
+    src: api.service.j2
+    dest: /etc/systemd/system/api-service.service
+    mode: "0644"
+  notify: restart api service
+
+- name: Enable and start the api service
+  systemd:
+    name: api-service
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Register the api service with Consul (with HTTP health check)
+  copy:
+    dest: "{{ consul_config_dir }}/api-service.json"
+    owner: consul
+    group: consul
+    mode: "0640"
+    content: |
+      {
+        "service": {
+          "name": "api",
+          "port": {{ api_service_port }},
+          "tags": ["demo", "json"],
+          "check": {
+            "http": "http://127.0.0.1:{{ api_service_port }}/healthz",
+            "interval": "10s",
+            "timeout": "2s"
+          }
+        }
+      }
+  notify: reload consul

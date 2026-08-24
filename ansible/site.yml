@@ -1,0 +1,68 @@
+---
+- name: Bootstrap the Consul server cluster
+  hosts: consul_cluster
+  become: true
+  pre_tasks:
+    - name: Ensure local generated-artifacts directory exists
+      file:
+        path: "{{ playbook_dir }}/files/generated"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      run_once: true
+
+    - name: Generate the Consul gossip encryption key (once, on the controller)
+      shell: "openssl rand -base64 32 > {{ consul_gossip_key_file }}"
+      args:
+        creates: "{{ consul_gossip_key_file }}"
+      delegate_to: localhost
+      run_once: true
+      when: consul_gossip_encryption_enabled
+
+    - name: Generate Consul TLS certificates (once, on the controller)
+      command: >
+        bash {{ playbook_dir }}/scripts/gen-certs.sh
+        {{ consul_local_certs_dir }} {{ consul_datacenter }} {{ groups['consul_cluster'] | join(',') }}
+      args:
+        creates: "{{ consul_local_certs_dir }}/consul-agent-ca.pem"
+      delegate_to: localhost
+      run_once: true
+      when: consul_tls_enabled
+  roles:
+    - consul
+
+- name: Deploy demo service - web
+  hosts: consul1
+  become: true
+  roles:
+    - consul_service_web
+
+- name: Deploy demo service - api
+  hosts: consul2
+  become: true
+  roles:
+    - consul_service_api
+
+- name: Write a non-secret setting into Consul KV
+  hosts: consul1
+  become: false
+  roles:
+    - consul_kv
+
+- name: Render config from Consul KV with Consul Template
+  hosts: consul1
+  become: true
+  roles:
+    - consul_template
+
+- name: Run the Vault dev server and seed an AppRole
+  hosts: consul1
+  become: true
+  roles:
+    - vault
+
+- name: Deliver a short-lived credential via Vault Agent
+  hosts: consul2:consul3
+  become: true
+  roles:
+    - vault_agent

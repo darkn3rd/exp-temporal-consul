@@ -1,0 +1,95 @@
+---
+- name: Create consul system group
+  group:
+    name: consul
+    system: true
+
+- name: Create consul system user
+  user:
+    name: consul
+    group: consul
+    system: true
+    shell: /usr/sbin/nologin
+    home: "{{ consul_data_dir }}"
+    createhome: false
+
+- name: Create consul directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: consul
+    group: consul
+    mode: "0750"
+  loop:
+    - "{{ consul_config_dir }}"
+    - "{{ consul_data_dir }}"
+    - "{{ consul_cert_dir }}"
+
+- name: Install unzip
+  apt:
+    name: unzip
+    state: present
+    update_cache: true
+
+- name: Download consul {{ consul_version }}
+  get_url:
+    url: "https://releases.hashicorp.com/consul/{{ consul_version }}/consul_{{ consul_version }}_linux_amd64.zip"
+    dest: "/tmp/consul_{{ consul_version }}_linux_amd64.zip"
+    mode: "0644"
+
+- name: Unpack consul binary
+  unarchive:
+    src: "/tmp/consul_{{ consul_version }}_linux_amd64.zip"
+    dest: "{{ consul_bin_dir }}"
+    remote_src: true
+    creates: "{{ consul_bin_dir }}/consul"
+
+- name: Ensure consul binary is executable
+  file:
+    path: "{{ consul_bin_dir }}/consul"
+    mode: "0755"
+
+- name: Set up TLS certificates
+  include_tasks: tls.yml
+  when: consul_tls_enabled
+
+- name: Read the generated gossip encryption key
+  set_fact:
+    consul_gossip_key: "{{ lookup('file', consul_gossip_key_file) }}"
+  when: consul_gossip_encryption_enabled
+
+- name: Render consul server configuration
+  template:
+    src: consul.hcl.j2
+    dest: "{{ consul_config_dir }}/consul.hcl"
+    owner: consul
+    group: consul
+    mode: "0640"
+  notify: restart consul
+
+- name: Install consul systemd unit
+  template:
+    src: consul.service.j2
+    dest: /etc/systemd/system/consul.service
+    mode: "0644"
+  notify: restart consul
+
+- name: Enable and start consul
+  systemd:
+    name: consul
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for the local consul agent to elect a leader
+  uri:
+    url: "http://127.0.0.1:8500/v1/status/leader"
+    status_code: 200
+  register: _consul_leader
+  until: _consul_leader.status == 200 and (_consul_leader.json | default('')) != ''
+  retries: 15
+  delay: 4
+
+- name: Bootstrap ACLs and issue an agent token
+  include_tasks: acl.yml
+  when: consul_acl_enabled

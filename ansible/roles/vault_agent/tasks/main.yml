@@ -1,0 +1,65 @@
+---
+- name: Create vault agent directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - /etc/vault-agent.d
+    - /etc/app
+
+- name: Download vault {{ vault_version }}
+  get_url:
+    url: "https://releases.hashicorp.com/vault/{{ vault_version }}/vault_{{ vault_version }}_linux_amd64.zip"
+    dest: "/tmp/vault_{{ vault_version }}_linux_amd64.zip"
+    mode: "0644"
+
+- name: Unpack vault binary
+  unarchive:
+    src: "/tmp/vault_{{ vault_version }}_linux_amd64.zip"
+    dest: "{{ consul_bin_dir }}"
+    remote_src: true
+    creates: "{{ consul_bin_dir }}/vault"
+
+- name: Copy the AppRole role_id onto the node
+  copy:
+    src: "{{ vault_approle_role_id_file }}"
+    dest: /etc/vault-agent.d/role-id
+    mode: "0600"
+
+- name: Copy the AppRole secret_id onto the node
+  copy:
+    src: "{{ vault_approle_secret_id_file }}"
+    dest: /etc/vault-agent.d/secret-id
+    mode: "0600"
+
+- name: Install the credential output template (static - consul-template syntax, not Ansible)
+  copy:
+    src: secret.env.ctmpl
+    dest: /etc/vault-agent.d/secret.env.ctmpl
+    mode: "0644"
+
+- name: Render the Vault Agent configuration
+  template:
+    src: vault-agent.hcl.j2
+    dest: /etc/vault-agent.d/vault-agent.hcl
+    mode: "0644"
+
+- name: Install systemd unit for Vault Agent
+  template:
+    src: vault-agent.service.j2
+    dest: /etc/systemd/system/vault-agent.service
+    mode: "0644"
+  notify: restart vault agent
+
+- name: Enable and start Vault Agent
+  systemd:
+    name: vault-agent
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Wait for Vault Agent to render the credential file
+  wait_for:
+    path: /etc/app/secret.env
+    timeout: 30

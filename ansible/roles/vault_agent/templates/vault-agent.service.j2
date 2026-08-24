@@ -1,0 +1,11 @@
+[Unit]
+Description=HashiCorp Vault Agent (auto-auth via AppRole)
+After=network.target
+
+[Service]
+ExecStart={{ consul_bin_dir }}/vault agent -config=/etc/vault-agent.d/vault-agent.hcl
+Restart=on-failure
+User=root
+
+[Install]
+WantedBy=multi-user.target

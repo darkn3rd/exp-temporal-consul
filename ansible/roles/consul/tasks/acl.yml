@@ -1,0 +1,80 @@
+---
+# ACL bootstrap happens once, on the first server in the group, and the
+# resulting tokens are cached on the controller so re-running the playbook
+# stays idempotent and every host can pick the tokens back up.
+
+- name: Check whether ACLs have already been bootstrapped
+  stat:
+    path: "{{ consul_bootstrap_token_file }}"
+  delegate_to: localhost
+  run_once: true
+  register: _bootstrap_token_stat
+
+- name: Bootstrap the ACL system (first server only)
+  command: "{{ consul_bin_dir }}/consul acl bootstrap -format=json"
+  register: _acl_bootstrap
+  when:
+    - inventory_hostname == groups['consul_cluster'][0]
+    - not _bootstrap_token_stat.stat.exists
+
+- name: Save the bootstrap (management) token to the controller
+  copy:
+    content: "{{ (_acl_bootstrap.stdout | from_json).SecretID }}"
+    dest: "{{ consul_bootstrap_token_file }}"
+    mode: "0600"
+  delegate_to: localhost
+  when: _acl_bootstrap is not skipped
+
+- name: Read the bootstrap token
+  set_fact:
+    consul_bootstrap_token: "{{ lookup('file', consul_bootstrap_token_file) }}"
+
+- name: Create an agent policy allowing node/service/KV registration and agent reload
+  command: >
+    {{ consul_bin_dir }}/consul acl policy create
+    -name agent-policy
+    -description "Allows agents to register nodes/services, write demo KV data, and reload"
+    -rules "node_prefix \"\" { policy = \"write\" } service_prefix \"\" { policy = \"write\" } key_prefix \"\" { policy = \"write\" } agent_prefix \"\" { policy = \"write\" }"
+    -token {{ consul_bootstrap_token }}
+  register: _agent_policy
+  run_once: true
+  when: not _bootstrap_token_stat.stat.exists
+  failed_when:
+    - _agent_policy.rc != 0
+    - "'already exists' not in _agent_policy.stderr"
+
+- name: Create an agent token from the agent policy (once)
+  command: >
+    {{ consul_bin_dir }}/consul acl token create
+    -description "agent token"
+    -policy-name agent-policy
+    -format=json
+    -token {{ consul_bootstrap_token }}
+  register: _agent_token
+  run_once: true
+  when: not _bootstrap_token_stat.stat.exists
+
+- name: Save the agent token to the controller
+  copy:
+    content: "{{ (_agent_token.stdout | from_json).SecretID }}"
+    dest: "{{ consul_agent_token_file }}"
+    mode: "0600"
+  delegate_to: localhost
+  run_once: true
+  when: _agent_token is not skipped
+
+- name: Read the agent token
+  set_fact:
+    consul_agent_token: "{{ lookup('file', consul_agent_token_file) }}"
+
+- name: Apply the agent token to this node
+  command: >
+    {{ consul_bin_dir }}/consul acl set-agent-token agent {{ consul_agent_token }}
+    -token {{ consul_bootstrap_token }}
+  changed_when: true
+
+- name: Apply the agent token as this node's default token (used for DNS lookups)
+  command: >
+    {{ consul_bin_dir }}/consul acl set-agent-token default {{ consul_agent_token }}
+    -token {{ consul_bootstrap_token }}
+  changed_when: true

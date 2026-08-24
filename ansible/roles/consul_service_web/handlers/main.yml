@@ -1,0 +1,10 @@
+---
+- name: restart web service
+  systemd:
+    name: web-service
+    state: restarted
+    daemon_reload: true
+
+- name: reload consul
+  command: "{{ consul_bin_dir }}/consul reload"
+  changed_when: true

@@ -1,0 +1,37 @@
+---
+# Static feature toggles and versions. Per-environment topology
+# (datacenter, retry_join list, KV key/value) lives in generated.json,
+# rendered by `terragrunt apply` from environments/local/env.hcl.
+
+consul_version: "1.18.1"
+consul_template_version: "0.39.1"
+
+consul_tls_enabled: true
+consul_gossip_encryption_enabled: true
+consul_acl_enabled: true
+consul_acl_default_policy: deny
+
+consul_config_dir: /etc/consul.d
+consul_data_dir: /opt/consul/data
+consul_cert_dir: /etc/consul.d/tls
+consul_bin_dir: /usr/local/bin
+
+# Controller-side (localhost) files shared across roles/hosts within a run.
+# Gitignored - regenerated on first run, then reused so re-running the
+# playbook stays idempotent.
+consul_local_certs_dir: "{{ playbook_dir }}/files/certs"
+consul_gossip_key_file: "{{ playbook_dir }}/files/generated/gossip.key"
+consul_bootstrap_token_file: "{{ playbook_dir }}/files/generated/bootstrap-token.txt"
+consul_agent_token_file: "{{ playbook_dir }}/files/generated/agent-token.txt"
+
+vault_version: "1.16.2"
+vault_addr: "http://10.10.10.11:8200"
+# Demo-only fixed root token so automation can talk to `vault server -dev`
+# without scraping it from the startup log. Never do this outside a
+# throwaway demo.
+vault_dev_root_token: "demo-root-token-CHANGE-ME"
+vault_approle_role_id_file: "{{ playbook_dir }}/files/generated/vault-role-id.txt"
+vault_approle_secret_id_file: "{{ playbook_dir }}/files/generated/vault-secret-id.txt"
+
+web_service_port: 8080
+api_service_port: 9090
